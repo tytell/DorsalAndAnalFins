@@ -43,9 +43,24 @@ stiff_fin_sps <- read_flapper_dataset('RawData/ForceData/2026-11-10/StiffFin',
 nanoparquet::write_parquet(stiff_fin_sps, proj_path("processed_dir", 'stiff_fin_sps_data.parquet'))
 ```
 
+## Flexible fin self-propelled cases
 
 ```{r flex fin sps}
 flex_fin_sps <- read_flapper_dataset('RawData/ForceData/2026-11-10/FlexFin',
                                          fin = 'flexible', trialtype = 'sps')
-nanoparquet::write_parquet(flex_fin_sps, proj_path("processed_dir", 'flex_fin_sps_data.parquet'))
+```
+
+
+```{r flex fin sps2}
+flex_fin_sps2 <- read_flapper_dataset('RawData/ForceData/2026-11-16/FlexFinSPS',
+                                         fin = 'flexible', trialtype = 'sps')
+flex_fin_sps_all <- bind_rows(
+  flex_fin_sps |> 
+    mutate(rep = 1),
+  
+  flex_fin_sps2 |> 
+    mutate(rep = 2)
+)
+  
+nanoparquet::write_parquet(flex_fin_sps2, proj_path("processed_dir", 'flex_fin_sps_data.parquet'))
 ```
