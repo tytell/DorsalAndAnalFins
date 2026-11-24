@@ -101,10 +101,16 @@ read_flapper_dataset <- function(
   dirname,
   fin,
   trialtype,
+  rep = 1,
+  local = FALSE,
   trials = NULL,
   cutoff = 10
 ) {
-  datadir <- proj_path("data_dir", dirname)
+  if (local) {
+    datadir <- proj_path("raw_dir", dirname)
+  } else {
+    datadir <- proj_path("data_dir", dirname)
+  }
 
   files <- tibble(
     filename = fs::dir_ls(
@@ -150,7 +156,7 @@ read_flapper_dataset <- function(
     data |>
     bind_rows() |>
     rename(foillen.mm = Foillen_mm, flowspeed.mm = FlowSpeed_mm) |>
-    mutate(fin = fin, trial_type = trialtype)
+    mutate(fin = fin, trial_type = trialtype, rep = rep)
 
   data <-
     data |>

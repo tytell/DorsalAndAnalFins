@@ -35,32 +35,40 @@ flex_fin_noflow <- read_flapper_dataset('RawData/ForceData/2026-11-03/FlexFin',
 nanoparquet::write_parquet(flex_fin_noflow, proj_path("processed_dir", 'flex_fin_noflow_data.parquet'))
 ```
 
-## Stiff fin self-propelled speed case
-
-```{r stiff fin sps}
-stiff_fin_sps <- read_flapper_dataset('RawData/ForceData/2026-11-10/StiffFin',
-                                         fin = 'stiff', trialtype = 'sps')
-nanoparquet::write_parquet(stiff_fin_sps, proj_path("processed_dir", 'stiff_fin_sps_data.parquet'))
-```
-
 ## Flexible fin self-propelled cases
 
-```{r flex fin sps}
-flex_fin_sps <- read_flapper_dataset('RawData/ForceData/2026-11-10/FlexFin',
-                                         fin = 'flexible', trialtype = 'sps')
+```{r flex fin no movement}
+flex_fin_drag <- read_flapper_dataset('RawData/ForceData/2026-11-20/FlexFinNoMovement',
+                                      local = TRUE,
+                                      fin = 'flexible', trialtype = 'drag')
+
+nanoparquet::write_parquet(flex_fin_drag, proj_path("processed_dir", 'flex_fin_drag.parquet'))
 ```
 
+```{r flex fin sps3}
+flex_fin_sps3 <- read_flapper_dataset('RawData/ForceData/2026-11-20/FlexFinSPS',
+                                      local = TRUE,
+                                      fin = 'flexible', trialtype = 'sps',
+                                      rep = 3)
 
-```{r flex fin sps2}
-flex_fin_sps2 <- read_flapper_dataset('RawData/ForceData/2026-11-16/FlexFinSPS',
-                                         fin = 'flexible', trialtype = 'sps')
-flex_fin_sps_all <- bind_rows(
-  flex_fin_sps |> 
-    mutate(rep = 1),
-  
-  flex_fin_sps2 |> 
-    mutate(rep = 2)
-)
-  
-nanoparquet::write_parquet(flex_fin_sps2, proj_path("processed_dir", 'flex_fin_sps_data.parquet'))
+nanoparquet::write_parquet(flex_fin_sps3, proj_path("processed_dir", 'flex_fin_sps3.parquet'))
+```
+
+## Stiff fin self-propelled speed case
+
+```{r stiff fin no movement}
+stiff_fin_drag <- read_flapper_dataset('RawData/ForceData/2026-11-20/StiffFinNoMovement',
+                                      local = TRUE,
+                                      fin = 'flexible', trialtype = 'drag')
+
+nanoparquet::write_parquet(stiff_fin_drag, proj_path("processed_dir", 'stiff_fin_drag.parquet'))
+```
+
+```{r siff fin sps3}
+stiff_fin_sps3 <- read_flapper_dataset('RawData/ForceData/2026-11-20/StiffFinSPS',
+                                      local = TRUE,
+                                      fin = 'flexible', trialtype = 'sps',
+                                      rep = 3)
+
+nanoparquet::write_parquet(stiff_fin_sps3, proj_path("processed_dir", 'stiff_fin_sps3.parquet'))
 ```
