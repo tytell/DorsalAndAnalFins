@@ -12,7 +12,8 @@ devtools::load_all(quiet = TRUE)
 
 ```{r}
 data <- bind_rows(
-  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_fin_sps_data.parquet')),
+  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_fin_sps_data.parquet')) |> 
+    mutate(rep = 1),
   nanoparquet::read_parquet(proj_path("processed_dir", 'flex_fin_sps_data.parquet'))
 )
 ```
@@ -32,8 +33,9 @@ data |>
 
 ```{r}
 data |> 
-  mutate(fy_s.N = fy_s.N - fy.N_init) |> 
-  ggplot(aes(x = t.norm, y = fy_s.N, color = fin)) +
+  mutate(fy_s.N = fy_s.N - fy.N_init,
+         rep = factor(rep)) |> 
+  ggplot(aes(x = t.norm, y = fy_s.N, color = interaction(fin, rep))) +
   geom_path(aes(group = trial)) +
   facet_wrap(~ flowspeed.Lps)
 ```
@@ -41,7 +43,8 @@ data |>
 ```{r}
 forcedata <-
   data |> 
-  mutate(fy.N_init = fy.N_init - bias_fy.N,
+  mutate(rep = factor(rep),
+         fy.N_init = fy.N_init - bias_fy.N,
          fx.N_init = fx.N_init - bias_fx.N,
          tz.Nm_init = tz.Nm_init - bias_tz.Nm,
          fy_s.N = fy_s.N - bias_fy.N,
@@ -55,14 +58,16 @@ forcedata <-
 ```{r}
 bias_offset_flex <-
   forcedata |> 
-  filter(fin == 'flexible', flowspeed.mmps < 90) |> 
+  filter(fin == 'flexible', rep == 1,
+         flowspeed.mmps < 90) |> 
   group_by(trial) |> 
   summarize(across(ends_with("_init"), mean),
             .groups = 'drop') |> 
   summarize(across(ends_with("_init"),
                    \(x) x[trial == 2] - x[trial == 1]))
 
-# this just duplicates the columns and appends the _s for the smoothed data
+# this just duplicates the columns and appends the _s and _init for 
+# the smoothed data and the initial data
 # since the bias offset is the same for smoothed and unsmoothed
 bias_offset_flex <-
   bind_cols(
@@ -83,19 +88,20 @@ forcedatacorr <-
   mutate(
     across(c(fy.N, fy_s.N, fy.N_init, fx.N_init),
                 \(x) if_else(
-                  (fin == 'flexible') & (trial >= 2),
+                  (fin == 'flexible') & (rep == 1) & (trial >= 2),
                   x - bias_offset_flex[[cur_column()]],
                   x
                 )
   )) |> 
   mutate(thrust_lateral(angle_cmd.deg, fx_s.N, fy_s.N),
-         power.W = -tz_s.Nm * (angvel.degps * pi/180))
+         power.W = -tz_s.Nm * (angvel.degps * pi/180),
+         finrep = interaction(fin, rep))
 ```
 
 ```{r}
 forcedatacorr |> 
   ggplot(aes(x = t.norm, y = thrust.N)) +
-  geom_line(aes(group = trial, color = fin)) +
+  geom_line(aes(group = trial, color = finrep)) +
   facet_wrap(~flowspeed.Lps)
 ```
 
@@ -103,13 +109,13 @@ forcedatacorr |>
 Drag force is positive $f_y$, but we want to show it as negative.
 ```{r}
 forcedatacorr |> 
-  ggplot(aes(x = flowspeed.mmps, y = -fy.N_init, color = fin)) +
+  ggplot(aes(x = flowspeed.mmps, y = -fy.N_init, color = finrep)) +
   geom_point()
 ```
 
 ```{r}
 forcedatacorr |> 
-  ggplot(aes(x = flowspeed.mmps, y = fx.N_init, color = fin)) +
+  ggplot(aes(x = flowspeed.mmps, y = fx.N_init, color = finrep)) +
   geom_point()
 ```
 
@@ -119,7 +125,8 @@ forcemndata <-
   mutate(halfcycle = floor(t.norm*2)/2,
          cycle = floor(t.norm)) |> 
   filter(between(halfcycle, 2, 8)) |> 
-  group_by(fin, trial, flowspeed.Lps, cycle) |> 
+  filter_out(flowspeed.mmps == 0) |> 
+  group_by(finrep, trial, flowspeed.Lps, cycle) |> 
   summarize(fy_mn.N = mean(fy_s.N),
             peakthrust.N = signed_max(thrust.N, pctile = 0.99),
             meanthrust.N = mean(thrust.N),
@@ -132,7 +139,7 @@ forcemndata <-
 
 ```{r}
 forcemndata |> 
-  ggplot(aes(y = flowspeed.Lps, x = meanthrust.N, color = fin)) +
+  ggplot(aes(y = flowspeed.Lps, x = meanthrust.N, color = finrep)) +
   geom_point() +
   stat_smooth(method = 'lm') +
   geom_vline(xintercept = 0)

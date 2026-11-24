@@ -1,0 +1,122 @@
+---
+title: "Check flexible fin SPS trials"
+---
+
+
+```{r setup}
+#| message: false
+library(tidyverse)
+library(cli)
+devtools::load_all(quiet = TRUE)
+```
+
+```{r}
+data <- nanoparquet::read_parquet(proj_path("processed_dir", 'flex_fin_sps_data.parquet'))
+```
+
+```{r}
+data <-
+  data |> 
+  rename(flowspeed.mmps = flowspeed.mm) |> 
+  mutate(flowspeed.Lps = flowspeed.mmps/foillen.mm)
+```
+
+```{r}
+data |> 
+  group_by(fin, rep, Amplitude, Frequency) |> 
+  summarize(cycle_range = max(t.norm))
+```
+
+```{r}
+data |> 
+  mutate(fy_s.N = fy_s.N - bias_fy.N,
+         rep = factor(rep)) |> 
+  ggplot(aes(x = t.norm, y = fy_s.N, color = rep)) +
+  geom_path(aes(group = interaction(rep, trial))) +
+  facet_wrap(~ flowspeed.Lps)
+```
+
+```{r}
+forcedata <-
+  data |> 
+  mutate(rep = factor(rep),
+         fy.N_init = fy.N_init - bias_fy.N,
+         fx.N_init = fx.N_init - bias_fx.N,
+         tz.Nm_init = tz.Nm_init - bias_tz.Nm,
+         fy_s.N = fy_s.N - bias_fy.N,
+         fx_s.N = fx_s.N - bias_fx.N,
+         tz_s.Nm = tz_s.Nm - bias_tz.Nm,
+         angvel.degps = (lead(angle_cmd.deg) - lag(angle_cmd.deg)) / 
+           (lead(t.s) - lag(t.s)))
+```
+
+Drag force is positive $f_y$, but we want to show it as negative.
+```{r}
+forcedata |> 
+  ggplot(aes(x = flowspeed.mmps, y = -fy.N_init, color = rep)) +
+  geom_point()
+```
+
+```{r}
+bias_offset_flex <-
+  forcedata |> 
+  filter(fin == 'flexible', rep == 1,
+         flowspeed.mmps < 90) |> 
+  group_by(trial) |> 
+  summarize(across(ends_with("_init"), mean),
+            .groups = 'drop') |> 
+  summarize(across(ends_with("_init"),
+                   \(x) x[trial == 2] - x[trial == 1]))
+
+# this just duplicates the columns and appends the _s and _init for 
+# the smoothed data and the initial data
+# since the bias offset is the same for smoothed and unsmoothed
+bias_offset_flex <-
+  bind_cols(
+    bias_offset_flex,
+    
+    bias_offset_flex |> 
+      rename_with(\(n) str_remove(n, '_init')),
+
+    bias_offset_flex |> 
+      rename_with(\(n) str_replace(n, '([ft][xyz])(\\.Nm?)_init', '\\1_s\\2'))
+  )
+```
+
+```{r}
+forcedatacorr <-
+  forcedata |> 
+  ungroup() |> 
+  mutate(
+    across(c(fy.N, fy_s.N, fy.N_init, fx.N_init),
+                \(x) if_else(
+                  (fin == 'flexible') & (rep == 1) & (trial >= 2),
+                  x - bias_offset_flex[[cur_column()]],
+                  x
+                )
+  )) |> 
+  mutate(thrust_lateral(angle_cmd.deg, fx_s.N, fy_s.N),
+         power.W = -tz_s.Nm * (angvel.degps * pi/180),
+         finrep = interaction(fin, rep))
+```
+
+```{r}
+forcedatacorr |> 
+  # filter(rep == 2) |> 
+  group_by(rep, trial) |> 
+  summarize(across(ends_with("_init"), mean),
+            across(c(flowspeed.mmps), first),
+            .groups = 'drop') |> 
+  filter_out(flowspeed.mmps == 0) |> 
+  # mutate(flowspeed.mmps = if_else(flowspeed.mmps == 0, NA, flowspeed.mmps)) |> 
+  ggplot(aes(x = flowspeed.mmps, y = -fy.N_init, color = trial)) +
+  geom_point() +
+  scale_color_viridis_c() +
+  facet_wrap(~rep)
+```
+
+```{r}
+forcedatacorr |> 
+  ggplot(aes(x = flowspeed.mmps, y = -fy.N_init, color = rep)) +
+  geom_point()
+```
