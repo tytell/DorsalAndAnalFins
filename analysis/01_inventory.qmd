@@ -11,64 +11,43 @@ devtools::load_all(quiet = TRUE)
 
 # Check data
 
-## Stiff fin no flow case
-
-```{r siff fin no flow}
-stiff_fin_noflow <- read_flapper_dataset('RawData/ForceData/2026-11-03/StiffFin',
-                                         fin = 'stiff', trialtype = 'noflow',
-                                         cutoff = 5,
-                                         trials = seq(2, 100))
-
-
-nanoparquet::write_parquet(stiff_fin_noflow, proj_path("processed_dir", 'stiff_fin_noflow_data.parquet'))
+```{r}
+data_locations <-
+  tribble(
+    ~fin, ~trial_type, ~trimmed, ~start_trial, ~end_trial, ~date, ~folder, ~rep,
+    'stiff', 'noflow', 'full', 2, 100, '2026-11-03', 'StiffFin', 1,
+    'flexible', 'noflow', 'full', 4, 34, '2026-11-03', 'FlexFin', 1, 
+    'stiff', 'noflow', 'trimmed', 1, 100, '2026-11-20', 'StiffNoFin', 1,
+    'flexible', 'noflow', 'trimmed', 1,100, '2026-11-20', 'FlexNoFin', 1,
+    
+    'stiff', 'drag', 'full', 1, 100, '2026-11-20', 'StiffFinNoMovement', 1,
+    'flexible', 'drag', 'full', 1, 100, '2026-11-20', 'FlexFinNoMovement', 1,
+    'stiff', 'drag', 'trimmed', 1, 100, '2026-11-20', 'StiffNoFinNoMovement', 1,
+    'flexible', 'drag', 'trimmed', 1,100, '2026-11-20', 'FlexNoFinNoMovement', 1,
+    
+    'stiff', 'sps', 'full', 1, 100, '2026-11-20', 'StiffFinSPS', 3,
+    'flexible', 'sps', 'full', 1, 100, '2026-11-20', 'FlexFinSPS', 3,
+    'stiff', 'sps', 'trimmed', 1, 100, '2026-11-20', 'StiffNoFinSPS', 1,
+    'flexible', 'sps', 'trimmed', 1,100, '2026-11-20', 'FlexNoFinSPS', 1,
+  )
 ```
 
-## Flexible fin no flow case
-
-```{r flex fin no flow}
-flex_fin_noflow <- read_flapper_dataset('RawData/ForceData/2026-11-03/FlexFin',
-                                         fin = 'flexible', trialtype = 'noflow',
-                                         cutoff = 5,
-                                         trials = seq(4, 34))
-
-
-nanoparquet::write_parquet(flex_fin_noflow, proj_path("processed_dir", 'flex_fin_noflow_data.parquet'))
+```{r}
+cli_progress_bar('Loading data', total = nrow(data_locations))
+for (i in seq(1, nrow(data_locations))) {
+  data1 <- 
+    with(data_locations[i,],
+         read_flapper_dataset(fs::path('RawData', 'ForceData', date, folder),
+                              fin = fin[[1]], trialtype = trial_type[[1]],
+                              trimmed = trimmed[[1]],
+                              rep = rep[[1]])
+    )
+  
+  outfn <- str_glue_data(data_locations[i,],
+                         '{fin}_{trial_type}_{trimmed}.parquet')
+  nanoparquet::write_parquet(data1, proj_path('processed_dir', outfn))
+  cli_progress_update()
+}
+cli_progress_done()
 ```
 
-## Flexible fin self-propelled cases
-
-```{r flex fin no movement}
-flex_fin_drag <- read_flapper_dataset('RawData/ForceData/2026-11-20/FlexFinNoMovement',
-                                      local = TRUE,
-                                      fin = 'flexible', trialtype = 'drag')
-
-nanoparquet::write_parquet(flex_fin_drag, proj_path("processed_dir", 'flex_fin_drag.parquet'))
-```
-
-```{r flex fin sps3}
-flex_fin_sps3 <- read_flapper_dataset('RawData/ForceData/2026-11-20/FlexFinSPS',
-                                      local = TRUE,
-                                      fin = 'flexible', trialtype = 'sps',
-                                      rep = 3)
-
-nanoparquet::write_parquet(flex_fin_sps3, proj_path("processed_dir", 'flex_fin_sps3.parquet'))
-```
-
-## Stiff fin self-propelled speed case
-
-```{r stiff fin no movement}
-stiff_fin_drag <- read_flapper_dataset('RawData/ForceData/2026-11-20/StiffFinNoMovement',
-                                      local = TRUE,
-                                      fin = 'flexible', trialtype = 'drag')
-
-nanoparquet::write_parquet(stiff_fin_drag, proj_path("processed_dir", 'stiff_fin_drag.parquet'))
-```
-
-```{r siff fin sps3}
-stiff_fin_sps3 <- read_flapper_dataset('RawData/ForceData/2026-11-20/StiffFinSPS',
-                                      local = TRUE,
-                                      fin = 'flexible', trialtype = 'sps',
-                                      rep = 3)
-
-nanoparquet::write_parquet(stiff_fin_sps3, proj_path("processed_dir", 'stiff_fin_sps3.parquet'))
-```

@@ -101,6 +101,7 @@ read_flapper_dataset <- function(
   dirname,
   fin,
   trialtype,
+  trimmed = 'full',
   rep = 1,
   local = FALSE,
   trials = NULL,
@@ -156,7 +157,7 @@ read_flapper_dataset <- function(
     data |>
     bind_rows() |>
     rename(foillen.mm = Foillen_mm, flowspeed.mm = FlowSpeed_mm) |>
-    mutate(fin = fin, trial_type = trialtype, rep = rep)
+    mutate(fin = fin, trial_type = trialtype, rep = rep, trimmed = trimmed)
 
   data <-
     data |>
