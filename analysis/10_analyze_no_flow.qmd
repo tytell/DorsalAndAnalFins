@@ -12,22 +12,25 @@ devtools::load_all(quiet = TRUE)
 
 ```{r}
 data <- bind_rows(
-  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_fin_noflow_data.parquet')),
-  nanoparquet::read_parquet(proj_path("processed_dir", 'flex_fin_noflow_data.parquet'))
+  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_noflow_full.parquet')),
+  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_noflow_trimmed.parquet')),
+  nanoparquet::read_parquet(proj_path("processed_dir", 'flexible_noflow_full.parquet')),
+  nanoparquet::read_parquet(proj_path("processed_dir", 'flexible_noflow_trimmed.parquet'))
 )
 ```
 
 ```{r}
 data |> 
-  group_by(fin, Amplitude, Frequency) |> 
+  group_by(fin, trimmed, Amplitude, Frequency) |> 
   summarize(cycle_range = max(t.norm))
 ```
 
 ```{r}
 data |> 
-  mutate(fy_s.N = fy_s.N - fy.N_init) |> 
-  ggplot(aes(x = t.norm, y = fy_s.N, color = fin)) +
-  geom_path(aes(group = trial)) +
+  mutate(fy_s.N = fy_s.N - fy.N_init,
+         gp = interaction(fin, trimmed)) |> 
+  ggplot(aes(x = t.norm, y = fy_s.N, color = gp)) +
+  geom_path(aes()) +
   facet_grid(Amplitude ~ Frequency)
 ```
 
@@ -38,7 +41,8 @@ forcedata <-
          fy_s.N = fy_s.N - fy.N_init,
          tz_s.Nm = tz_s.Nm - tz.Nm_init,
          angvel.degps = (lead(angle_cmd.deg) - lag(angle_cmd.deg)) / 
-           (lead(t.s) - lag(t.s)))|> 
+           (lead(t.s) - lag(t.s)),
+         fintrim = interaction(fin, trimmed))|> 
   mutate(thrust_lateral(angle_cmd.deg, fx_s.N, fy_s.N),
          power.W = -tz_s.Nm * (angvel.degps * pi/180))
 ```
@@ -47,14 +51,14 @@ forcedata <-
 ```{r}
 forcedata |> 
   ggplot(aes(x = t.norm, y = thrust.N)) +
-  geom_line(aes(group = trial, color = fin)) +
+  geom_line(aes(group = trial, color = fintrim)) +
   facet_grid(Amplitude ~ Frequency)
 ```
 
 ```{r}
 forcedata |> 
   ggplot(aes(x = t.norm, y = power.W)) +
-  geom_line(aes(group = trial, color = fin)) +
+  geom_line(aes(group = trial, color = fintrim)) +
   facet_grid(Amplitude ~ Frequency)
 ```
 
@@ -63,30 +67,39 @@ forcemndata <-
   forcedata |> 
   mutate(halfcycle = floor(t.norm*2)/2) |> 
   filter(between(halfcycle, 2, 8)) |> 
-  group_by(fin, Amplitude, Frequency, halfcycle) |> 
+  group_by(fintrim, Amplitude, Frequency, halfcycle) |> 
   summarize(peakthrust.N = signed_max(thrust.N, pctile = 0.99),
             meanthrust.N = mean(thrust.N),
             peaklateral.N = signed_max(thrust.N, pctile = 0.99),
             meanabslateral.N = mean(abs(lateral.N)),
             meanpower.W = mean(power.W),
             effect = meanthrust.N / meanpower.W,
+            across(c(fin, trimmed, trial_type), first),
             .groups = 'drop')
 ```
 
 ```{r}
 forcemndata |> 
   mutate(Frequency = factor(Frequency)) |> 
-  ggplot(aes(x = Frequency, y = meanthrust.N, color = fin)) +
-  geom_boxplot() +
+  ggplot(aes(x = Frequency, y = meanthrust.N, color = fin,
+             shape = trimmed)) +
+  stat_summary(fun.data = 'mean_sdl') +
+  stat_summary(fun = mean, geom = 'line',
+               aes(group = fintrim)) +
+  # geom_boxplot() +
   geom_hline(yintercept = 0) +
-  facet_grid(Amplitude ~ .) 
+  facet_grid(Amplitude ~ trimmed) 
 ```
 
 ```{r}
 forcemndata |> 
   mutate(Frequency = factor(Frequency)) |> 
-  ggplot(aes(x = Frequency, y = meanabslateral.N, color = fin)) +
-  geom_boxplot() +
+  ggplot(aes(x = Frequency, y = meanabslateral.N, color = fin,
+             shape = trimmed)) +
+  stat_summary(fun.data = 'mean_sdl') +
+  stat_summary(fun = mean, geom = 'line',
+               aes(group = fintrim)) +
   geom_hline(yintercept = 0) +
-  facet_grid(Amplitude ~ .) 
+  facet_grid(Amplitude ~ trimmed)
+             # scales = 'free') 
 ```
