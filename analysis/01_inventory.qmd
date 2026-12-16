@@ -45,7 +45,7 @@ for (i in seq(1, nrow(data_locations))) {
   
   outfn <- str_glue_data(data_locations[i,],
                          '{fin}_{trial_type}_{trimmed}.parquet')
-  nanoparquet::write_parquet(data1, proj_path('processed_dir', outfn))
+  nanoparquet::write_parquet(data1, file.path(project_paths$processed, outfn))
   cli_progress_update()
 }
 cli_progress_done()

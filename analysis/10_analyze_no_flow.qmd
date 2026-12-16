@@ -12,17 +12,33 @@ devtools::load_all(quiet = TRUE)
 
 ```{r}
 data <- bind_rows(
-  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_noflow_full.parquet')),
-  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_noflow_trimmed.parquet')),
-  nanoparquet::read_parquet(proj_path("processed_dir", 'flexible_noflow_full.parquet')),
-  nanoparquet::read_parquet(proj_path("processed_dir", 'flexible_noflow_trimmed.parquet'))
+  nanoparquet::read_parquet(file.path(project_paths$processed, 'stiff_noflow_full.parquet')),
+  nanoparquet::read_parquet(file.path(project_paths$processed, 'stiff_noflow_trimmed.parquet')),
+  nanoparquet::read_parquet(file.path(project_paths$processed, 'flexible_noflow_full.parquet')),
+  nanoparquet::read_parquet(file.path(project_paths$processed, 'flexible_noflow_trimmed.parquet'))
 )
 ```
 
 ```{r}
+data <-
+  data |> 
+  mutate(area.cm2 = case_when(trimmed == 'full'  ~  55.72,
+                              trimmed == 'trimmed'  ~  44.23)) |> 
+  rename(flowspeed.mmps = flowspeed.mm,
+         frequency.hz = Frequency,
+         amplitude.deg = Amplitude)
+```
+
+```{r}
+rho.kgpm3 <- 1000
+l_coupler.cm <- 20.5      # length of the foil
+```
+
+```{r}
 data |> 
-  group_by(fin, trimmed, Amplitude, Frequency) |> 
-  summarize(cycle_range = max(t.norm))
+  group_by(fin, trimmed, amplitude.deg, frequency.hz) |> 
+  summarize(cycle_range = max(t.norm),
+            .groups = 'drop')
 ```
 
 ```{r}
@@ -31,7 +47,7 @@ data |>
          gp = interaction(fin, trimmed)) |> 
   ggplot(aes(x = t.norm, y = fy_s.N, color = gp)) +
   geom_path(aes()) +
-  facet_grid(Amplitude ~ Frequency)
+  facet_grid(amplitude.deg ~ frequency.hz)
 ```
 
 ```{r}
@@ -44,7 +60,14 @@ forcedata <-
            (lead(t.s) - lag(t.s)),
          fintrim = interaction(fin, trimmed))|> 
   mutate(thrust_lateral(angle_cmd.deg, fx_s.N, fy_s.N),
-         power.W = -tz_s.Nm * (angvel.degps * pi/180))
+         power.W = -tz_s.Nm * (angvel.degps * pi/180),
+         area.m2 = area.cm2 * (1/100)^2,
+         flowspeed.mps = flowspeed.mmps / 1000,
+         Uchar.mps = 4*frequency.hz * (l_coupler.cm/100) * 
+           sin(amplitude.deg * pi/180),
+         force_norm.N = 0.5 * rho.kgpm3 * area.m2 * Uchar.mps^2,
+         CT = thrust.N / force_norm.N,
+         CL = lateral.N / force_norm.N)
 ```
 
 
@@ -52,14 +75,14 @@ forcedata <-
 forcedata |> 
   ggplot(aes(x = t.norm, y = thrust.N)) +
   geom_line(aes(group = trial, color = fintrim)) +
-  facet_grid(Amplitude ~ Frequency)
+  facet_grid(amplitude.deg ~ frequency.hz)
 ```
 
 ```{r}
 forcedata |> 
   ggplot(aes(x = t.norm, y = power.W)) +
   geom_line(aes(group = trial, color = fintrim)) +
-  facet_grid(Amplitude ~ Frequency)
+  facet_grid(amplitude.deg ~ frequency.hz)
 ```
 
 ```{r}
@@ -67,11 +90,16 @@ forcemndata <-
   forcedata |> 
   mutate(halfcycle = floor(t.norm*2)/2) |> 
   filter(between(halfcycle, 2, 8)) |> 
-  group_by(fintrim, Amplitude, Frequency, halfcycle) |> 
-  summarize(peakthrust.N = signed_max(thrust.N, pctile = 0.99),
+  group_by(fintrim, amplitude.deg, frequency.hz, halfcycle) |> 
+  summarize(fy.N = mean(fy_s.N, na.rm = TRUE),
+            peakthrust.N = signed_max(thrust.N, pctile = 0.99),
             meanthrust.N = mean(thrust.N),
             peaklateral.N = signed_max(thrust.N, pctile = 0.99),
             meanabslateral.N = mean(abs(lateral.N)),
+            
+            CT = mean(CT, na.rm = TRUE),
+            CL = mean(abs(CL), na.rm = TRUE),
+            
             meanpower.W = mean(power.W),
             effect = meanthrust.N / meanpower.W,
             across(c(fin, trimmed, trial_type), first),
@@ -79,27 +107,40 @@ forcemndata <-
 ```
 
 ```{r}
-forcemndata |> 
-  mutate(Frequency = factor(Frequency)) |> 
-  ggplot(aes(x = Frequency, y = meanthrust.N, color = fin,
-             shape = trimmed)) +
-  stat_summary(fun.data = 'mean_sdl') +
-  stat_summary(fun = mean, geom = 'line',
-               aes(group = fintrim)) +
-  # geom_boxplot() +
-  geom_hline(yintercept = 0) +
-  facet_grid(Amplitude ~ trimmed) 
+fintrim_style <- list(
+  scale_color_manual(values = c(flexible = '#e41a1c',
+                                stiff = '#377eb8')),
+  scale_shape_manual(values = c(full = 15,
+                                trimmed = 4)),
+  scale_linetype_manual(values = c(full = 'solid',
+                                   trimmed = 'dashed'))
+)
+
 ```
 
 ```{r}
 forcemndata |> 
-  mutate(Frequency = factor(Frequency)) |> 
-  ggplot(aes(x = Frequency, y = meanabslateral.N, color = fin,
+  mutate(frequency.hz = factor(frequency.hz)) |> 
+  ggplot(aes(x = frequency.hz, y = CT, color = fin,
+             shape = trimmed, linetype = trimmed)) +
+  stat_summary(fun.data = 'mean_sdl') +
+  stat_summary(fun = mean, geom = 'line',
+               aes(group = fintrim)) +
+  geom_hline(yintercept = 0) +
+  fintrim_style +
+  facet_grid(amplitude.deg ~ fin) 
+```
+
+```{r}
+forcemndata |> 
+  mutate(frequency.hz = factor(frequency.hz)) |> 
+  ggplot(aes(x = frequency.hz, y = meanabslateral.N, color = fin,
              shape = trimmed)) +
   stat_summary(fun.data = 'mean_sdl') +
   stat_summary(fun = mean, geom = 'line',
                aes(group = fintrim)) +
   geom_hline(yintercept = 0) +
-  facet_grid(Amplitude ~ trimmed)
+  fintrim_style +
+  facet_grid(amplitude.deg ~ fin)
              # scales = 'free') 
 ```

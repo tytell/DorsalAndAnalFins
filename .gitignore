@@ -49,3 +49,4 @@ references/
 **/*.quarto_ipynb
 *.Rproj
 setup_project.R
+reference/Bender3

@@ -1,148 +1,376 @@
 ---
-title: "Process no-flow data"
+title: "Process self-propelled speed"
 ---
 
 
 ```{r setup}
 #| message: false
 library(tidyverse)
+library(patchwork)
 library(cli)
 devtools::load_all(quiet = TRUE)
 ```
 
+# Load data
+
 ```{r}
-data <- bind_rows(
-  nanoparquet::read_parquet(proj_path("processed_dir", 'stiff_fin_sps_data.parquet')) |> 
-    mutate(rep = 1),
-  nanoparquet::read_parquet(proj_path("processed_dir", 'flex_fin_sps_data.parquet'))
+data0 <- bind_rows(
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'stiff_drag_full.parquet')),
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'stiff_drag_trimmed.parquet')),
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'stiff_sps_full.parquet')),
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'stiff_sps_trimmed.parquet')),
+  
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'flexible_drag_full.parquet')),
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'flexible_drag_trimmed.parquet')),
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'flexible_sps_full.parquet')),
+  nanoparquet::read_parquet(
+    file.path(project_paths$processed, 'flexible_sps_trimmed.parquet')),
 )
+```
+
+```{r}
+data0 <-
+  data0 |> 
+  mutate(area.cm2 = case_when(trimmed == 'full'  ~  55.72,
+                              trimmed == 'trimmed'  ~  44.23)) |> 
+  rename(flowspeed.mmps = flowspeed.mm,
+         frequency.hz = Frequency,
+         amplitude.deg = Amplitude) |> 
+  mutate(flowspeed.Lps = flowspeed.mmps/foillen.mm)
+```
+
+```{r}
+data0 |> 
+  group_by(fin, trial_type, rep) |> 
+  summarize(cycle_range = max(t.norm),
+            t_range = max(t.s),
+            .groups = 'drop')
+```
+
+```{r}
+data <-
+  data0 |> 
+  mutate(rep = factor(rep),
+         fintrim = interaction(fin, trimmed),
+         fy.N_init = fy.N_init - bias_fy.N,
+         fx.N_init = fx.N_init - bias_fx.N,
+         tx.Nm_init = tx.Nm_init - bias_tx.Nm,
+         ty.Nm_init = ty.Nm_init - bias_ty.Nm,
+         tz.Nm_init = tz.Nm_init - bias_tz.Nm,
+         fy_s.N = fy_s.N - bias_fy.N,
+         fx_s.N = fx_s.N - bias_fx.N,
+         tx_s.Nm = tx_s.Nm - bias_tx.Nm,
+         ty_s.Nm = ty_s.Nm - bias_ty.Nm,
+         tz_s.Nm = tz_s.Nm - bias_tz.Nm,
+         
+         fy_from_tx.N_init = tx.Nm_init / 
+           (DistanceFromTransducerVert_mm/1000),
+         fy_from_tx_s.N = tx_s.Nm / 
+           (DistanceFromTransducerVert_mm/1000),
+         
+         fx_from_ty.N_init = ty.Nm_init / 
+           (DistanceFromTransducerVert_mm/1000),
+         fx_from_ty_s.N = ty_s.Nm / 
+           (DistanceFromTransducerVert_mm/1000),
+         
+         area.m2 = area.cm2 * (1/100)^2,
+         flowspeed.mps = flowspeed.mmps / 1000,
+         force_norm.N = 0.5 * rho.kgpm3 * area.m2 * flowspeed.mps^2,
+         CD = fy_s.N / force_norm.N
+  )
+```
+
+
+```{r}
+rho.kgpm3 <- 1000
+l_coupler.cm <- 20.5      # length of the foil
+```
+
+```{r}
+fintrim_style <- list(
+  scale_color_manual(values = c(flexible = '#e41a1c',
+                                stiff = '#377eb8')),
+  scale_shape_manual(values = c(full = 15,
+                                trimmed = 4)),
+  scale_linetype_manual(values = c(full = 'solid',
+                                   trimmed = 'dashed'))
+)
+
+```
+
+# Drag
+
+First show the no movement cases
+
+## Thrust/drag axis (~$-f_y$)
+
+```{r}
+dragmndata <-
+  data |> 
+  filter(trial_type == 'drag',
+         between(t.s, 0, 4)) |>
+  group_by(fintrim, trial_type, rep, flowspeed.mmps) |> 
+  mutate(fy_s.N = -fy_s.N) |> 
+  summarize(across(c(matches('[ft][xyz]_s'),
+                     fy_from_tx_s.N,
+                     CD),
+                   list(mn = mean, sd = sd)),
+            across(c(fin, trimmed), first),
+            .groups = 'drop') |> 
+  rename_with(\(n) str_replace(n, '_s\\.(Nm?)_(mn|sd)', '_\\2.\\1'))
+```
+
+```{r}
+dragmndata |> 
+  ggplot(aes(x = flowspeed.mmps, y = CD_mn, color = fin,
+             shape = trimmed)) +
+  geom_pointrange(aes(ymin = CD_mn - CD_sd, ymax = CD_mn + CD_sd)) +
+  geom_line(aes(group = fintrim)) +
+  fintrim_style
+
+```
+
+
+```{r}
+wrap_plots(
+  dragmndata |> 
+    ggplot(aes(x = flowspeed.mmps, y = CD_mn, color = fin,
+               shape = trimmed)) +
+    geom_pointrange(aes(ymin = CD_mn - CD_sd, ymax = CD_mn + CD_sd)) +
+    geom_line(aes(group = fintrim)),
+
+  dragmndata |> 
+    ggplot(aes(x = flowspeed.mmps, y = fy_from_tx_mn.N, color = fin,
+               shape = trimmed)) +
+    geom_pointrange(aes(ymin = fy_from_tx_mn.N - fy_from_tx_sd.N, 
+                        ymax = fy_from_tx_mn.N + fy_from_tx_sd.N)) +
+    geom_line(aes(group = fintrim)),
+  
+  nrow = 1
+) + plot_layout(guides = 'collect',
+                axes = 'collect_x')
+  
+  
+```
+
+## Other axes
+
+```{r}
+dragmndata |> 
+  pivot_longer(cols = c(starts_with('fx_'), starts_with('ty_'),
+                        starts_with('tz_')),
+               names_to = c('var', '.value'),
+               names_pattern = '(.+)_(mn|sd)') |> 
+  ggplot(aes(x = flowspeed.mmps, y = mn, color = fin,
+             shape = trimmed)) +
+  geom_pointrange(aes(ymin = mn - sd, ymax = mn + sd)) +
+  geom_line(aes(group = fintrim)) +
+  facet_wrap(~var, ncol = 1, scales = 'free')
+  
+```
+
+## Initial (no movement) sections
+
+```{r}
+spsinitdata <- 
+  data |> 
+  filter(trial_type == 'sps') |> 
+  group_by(fintrim, trial_type, rep, flowspeed.mmps) |> 
+  mutate(fy_s.N = -fy_s.N,
+         fy.N_init = -fy.N_init) |> 
+  summarize(across(ends_with('_init'),
+                   list(mn = mean, sd = sd)),
+            across(c(fin, trimmed), first),
+            .groups = 'drop') |> 
+  rename_with(\(n) str_replace(n, '\\.(Nm?)_init_(mn|sd)', '_\\2.\\1'))
+```
+
+```{r}
+initdata <-
+  bind_rows(dragmndata, spsinitdata) |> 
+  mutate(fintrimtype = interaction(trial_type,fin,trimmed))
+```
+
+```{r}
+initdata |> 
+  distinct(trial_type, fintrim, rep)
+```
+
+```{r}
+initdata |> 
+  ggplot(aes(x = flowspeed.mmps, y = fy_mn.N, color = fin, shape = trial_type)) +
+  geom_pointrange(aes(ymin = fy_mn.N - fy_sd.N, ymax = fy_mn.N + fy_sd.N)) +
+  geom_line(aes(group = trial_type)) +
+  facet_grid(trimmed~fin)
+```
+
+```{r}
+initdata |> 
+  ggplot(aes(x = flowspeed.mmps, y = fy_from_tx_mn.N, color = fin, shape = trial_type)) +
+  geom_pointrange(aes(ymin = fy_from_tx_mn.N - fy_from_tx_sd.N, 
+                      ymax = fy_from_tx_mn.N + fy_from_tx_sd.N)) +
+  geom_line(aes(group = fintrim)) +
+  facet_grid(trimmed~fin)
+```
+
+```{r}
+wrap_plots(
+  initdata |> 
+    ggplot(aes(x = flowspeed.mmps, y = fy_mn.N,
+               group = fintrimtype, color = fin, shape = trial_type)) +
+    geom_point() + geom_line(),
+  
+  initdata |> 
+    ggplot(aes(x = flowspeed.mmps, y = fy_from_tx_mn.N,
+               group = fintrimtype, color = fin, shape = trial_type)) +
+    geom_point() + geom_line(),
+  
+  initdata |> 
+    ggplot(aes(x = flowspeed.mmps, y = fx_mn.N,
+               group = fintrimtype, color = fin, shape = trial_type)) +
+    geom_point() + geom_line() +
+    ylim(c(-0.021, 0.0015)),
+  
+  initdata |> 
+    ggplot(aes(x = flowspeed.mmps, y = -fx_from_ty_mn.N,
+               group = fintrimtype, color = fin, shape = trial_type)) +
+    geom_point() + geom_line() +
+    ylim(c(-0.021, 0.0015)),
+  
+  ncol = 2
+) + plot_layout(guides = 'collect')
+
+```
+
+# Forces due to movement
+
+```{r}
+data |> 
+  filter(trial_type == 'sps') |> 
+  ggplot(aes(x = t.s, y = fy_from_tx_s.N, color = fin)) +
+  geom_line(aes(group = interaction(fin,trial))) +
+  geom_hline(yintercept = 0, color = 'black') +
+  facet_wrap(~flowspeed.mmps) 
 ```
 
 ```{r}
 data <-
   data |> 
-  rename(flowspeed.mmps = flowspeed.mm) |> 
-  mutate(flowspeed.Lps = flowspeed.mmps/foillen.mm)
-```
-
-```{r}
-data |> 
-  group_by(fin, Amplitude, Frequency) |> 
-  summarize(cycle_range = max(t.norm))
-```
-
-```{r}
-data |> 
-  mutate(fy_s.N = fy_s.N - fy.N_init,
-         rep = factor(rep)) |> 
-  ggplot(aes(x = t.norm, y = fy_s.N, color = interaction(fin, rep))) +
-  geom_path(aes(group = trial)) +
-  facet_wrap(~ flowspeed.Lps)
-```
-
-```{r}
-forcedata <-
-  data |> 
   mutate(rep = factor(rep),
-         fy.N_init = fy.N_init - bias_fy.N,
-         fx.N_init = fx.N_init - bias_fx.N,
-         tz.Nm_init = tz.Nm_init - bias_tz.Nm,
-         fy_s.N = fy_s.N - bias_fy.N,
-         fx_s.N = fx_s.N - bias_fx.N,
-         tz_s.Nm = tz_s.Nm - bias_tz.Nm,
          angvel.degps = (lead(angle_cmd.deg) - lag(angle_cmd.deg)) / 
            (lead(t.s) - lag(t.s)))
 ```
 
 
 ```{r}
-bias_offset_flex <-
-  forcedata |> 
-  filter(fin == 'flexible', rep == 1,
-         flowspeed.mmps < 90) |> 
-  group_by(trial) |> 
-  summarize(across(ends_with("_init"), mean),
-            .groups = 'drop') |> 
-  summarize(across(ends_with("_init"),
-                   \(x) x[trial == 2] - x[trial == 1]))
-
-# this just duplicates the columns and appends the _s and _init for 
-# the smoothed data and the initial data
-# since the bias offset is the same for smoothed and unsmoothed
-bias_offset_flex <-
-  bind_cols(
-    bias_offset_flex,
-    
-    bias_offset_flex |> 
-      rename_with(\(n) str_remove(n, '_init')),
-
-    bias_offset_flex |> 
-      rename_with(\(n) str_replace(n, '([ft][xyz])(\\.Nm?)_init', '\\1_s\\2'))
-  )
-```
-
-```{r}
-forcedatacorr <-
-  forcedata |> 
+forcedata <-
+  data |> 
   ungroup() |> 
-  mutate(
-    across(c(fy.N, fy_s.N, fy.N_init, fx.N_init),
-                \(x) if_else(
-                  (fin == 'flexible') & (rep == 1) & (trial >= 2),
-                  x - bias_offset_flex[[cur_column()]],
-                  x
-                )
-  )) |> 
   mutate(thrust_lateral(angle_cmd.deg, fx_s.N, fy_s.N),
+         thrust_lateral(angle_cmd.deg, -fx_from_ty_s.N, fy_from_tx_s.N,
+                        suffix = 'tq'),
          power.W = -tz_s.Nm * (angvel.degps * pi/180),
          finrep = interaction(fin, rep))
 ```
 
 ```{r}
-forcedatacorr |> 
+forcedata |> 
+  filter(trial_type == 'sps') |> 
   ggplot(aes(x = t.norm, y = thrust.N)) +
   geom_line(aes(group = trial, color = finrep)) +
+  geom_hline(yintercept = 0, color = 'black') +
   facet_wrap(~flowspeed.Lps)
 ```
 
 
 Drag force is positive $f_y$, but we want to show it as negative.
 ```{r}
-forcedatacorr |> 
-  ggplot(aes(x = flowspeed.mmps, y = -fy.N_init, color = finrep)) +
-  geom_point()
+forcedata |> 
+  ggplot(aes(x = flowspeed.mmps, y = fy_from_tx.N_init, color = fintrim, 
+             shape = trial_type, linetype = trial_type)) +
+  geom_point() +
+  geom_line()
 ```
 
 ```{r}
-forcedatacorr |> 
-  ggplot(aes(x = flowspeed.mmps, y = fx.N_init, color = finrep)) +
-  geom_point()
-```
-
-```{r}
-forcemndata <-
-  forcedatacorr |> 
+forcecyclemndata <-
+  forcedata |> 
+  filter(trial_type == 'sps') |> 
   mutate(halfcycle = floor(t.norm*2)/2,
          cycle = floor(t.norm)) |> 
   filter(between(halfcycle, 2, 8)) |> 
   filter_out(flowspeed.mmps == 0) |> 
-  group_by(finrep, trial, flowspeed.Lps, cycle) |> 
+  group_by(fintrim, finrep, trial, flowspeed.Lps, cycle) |> 
   summarize(fy_mn.N = mean(fy_s.N),
             peakthrust.N = signed_max(thrust.N, pctile = 0.99),
             meanthrust.N = mean(thrust.N),
             peaklateral.N = signed_max(thrust.N, pctile = 0.99),
             meanabslateral.N = mean(abs(lateral.N)),
+
+            peakthrust_tq.N = signed_max(thrust_tq.N, pctile = 0.99),
+            meanthrust_tq.N = mean(thrust_tq.N),
+            peaklateral_tq.N = signed_max(thrust_tq.N, pctile = 0.99),
+            meanabslateral_tq.N = mean(abs(lateral_tq.N)),
+            
             meanpower.W = mean(power.W),
             effect = meanthrust.N / meanpower.W,
+            across(c(fin, trimmed), first),
             .groups = 'drop')
 ```
 
 ```{r}
-forcemndata |> 
-  ggplot(aes(y = flowspeed.Lps, x = meanthrust.N, color = finrep)) +
-  geom_point() +
-  stat_smooth(method = 'lm') +
-  geom_vline(xintercept = 0)
+forcespeedmndata <-
+  forcecyclemndata |> 
+  group_by(fintrim, flowspeed.Lps) |> 
+  summarize(across(c(meanthrust.N, meanthrust_tq.N,
+                     fy_mn.N),
+                   list(mn = \(x) mean(x, na.rm = TRUE),
+                        sd = \(x) sd(x, na.rm = TRUE),
+                        med = \(x) median(x, na.rm = TRUE),
+                        iqr = \(x) IQR(x, na.rm = TRUE))
+                   ),
+            across(c(fin, trimmed), first),
+            .groups = 'drop')
+```
+
+```{r}
+forcecyclemndata |> 
+  ggplot(aes(x = flowspeed.Lps, y = fy_mn.N, color = fintrim)) +
+  geom_point(alpha = 0.5) +
+  geom_pointrange(data = forcespeedmndata,
+                  aes(y = fy_mn.N_mn,
+                      ymin = fy_mn.N_mn - fy_mn.N_sd,
+                      ymax = fy_mn.N_mn + fy_mn.N_sd)) +
+  geom_line(data = forcespeedmndata,
+            aes(y = fy_mn.N_mn)) +
+  # stat_smooth(method = 'lm') +
+  geom_hline(yintercept = 0) +
+  facet_wrap(~fin) +
+  lims(x = c(0.4, 0.8),
+       y = c(-0.01, 0.015))
+```
+
+```{r}
+forcecyclemndata |> 
+  ggplot(aes(x = flowspeed.Lps, y = meanthrust_tq.N, color = fintrim)) +
+  geom_point(alpha = 0.5) +
+  geom_pointrange(data = forcespeedmndata,
+                  aes(y = meanthrust_tq.N_mn,
+                      ymin = meanthrust_tq.N_mn - meanthrust_tq.N_sd,
+                      ymax = meanthrust_tq.N_mn + meanthrust_tq.N_sd)) +
+  geom_line(data = forcespeedmndata,
+            aes(y = meanthrust_tq.N_mn)) +
+  # stat_smooth(method = 'lm') +
+  geom_hline(yintercept = 0) +
+  facet_wrap(~fin) +
+  xlim(0.4, 0.8)
 ```
 
 ```{r}

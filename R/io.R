@@ -14,7 +14,7 @@
 #'   `bias_tz`, then one column per attribute.
 #' @examples
 #' \dontrun{
-#' read_flapper_data(proj_path("data_dir", "RawData", "ForceData",
+#' read_flapper_data(file.path(project_paths$data, "RawData", "ForceData",
 #'                         "2026-11-03", "FlexFin", "test003.h5"))
 #' }
 read_flapper_data <- function(filename) {
@@ -108,9 +108,9 @@ read_flapper_dataset <- function(
   cutoff = 10
 ) {
   if (local) {
-    datadir <- proj_path("raw_dir", dirname)
+    datadir <- file.path(project_paths$raw, dirname)
   } else {
-    datadir <- proj_path("data_dir", dirname)
+    datadir <- file.path(project_paths$data, dirname)
   }
 
   files <- tibble(

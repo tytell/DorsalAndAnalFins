@@ -1,13 +1,23 @@
-thrust_lateral <- function(ang, fx, fy, units = 'degrees') {
+thrust_lateral <- function(ang, fx, fy, units = 'degrees', suffix = NULL) {
   if (units == 'degrees') {
     unitscale = pi / 180
   } else {
     unitscale = 1
   }
 
+  if (is.null(suffix)) {
+    suffix <- ''
+  } else {
+    suffix <- str_c('_', suffix)
+  }
+
   tibble(
-    thrust.N = -fy * cos(ang * unitscale) + fx * sin(ang * unitscale),
-    lateral.N = -fy * sin(ang * unitscale) - fx * cos(ang * unitscale),
+    'thrust{suffix}.N' := -fy *
+      cos(ang * unitscale) +
+      fx * sin(ang * unitscale),
+    'lateral{suffix}.N' := -fy *
+      sin(ang * unitscale) -
+      fx * cos(ang * unitscale),
     .keep = 'none'
   )
 }
